@@ -33,6 +33,19 @@ git push origin main v1.2.0
 
 End-user files shipped in the zip live in `launcher/` (`README.txt`, start/shortcut scripts, `RELEASE_NOTES.md`).
 
+## Chrome extension
+
+[extension/](extension/) holds the same calculator as a Manifest V3 Chrome extension (plain HTML/JS, no build step).
+Time zones and DST come from Chrome's built-in IANA data (`Intl`).
+
+- `extension/lib/data.js` is **generated** from `src/UsStates.cs` and `src/WorldCities.cs`. Don't edit it by hand. Regenerate with `tools/gen-extension-data.ps1`.
+- To run the tests: `powershell -File tools/test-extension.ps1`. This runs `extension-tests/test.html` in headless Chrome.
+- To package it: `powershell -File tools/pack-extension.ps1` → `dist/PullCloud-chrome-extension.zip`. Bump `version` in `extension/manifest.json` before every Web Store upload.
+- To try it locally: open `chrome://extensions`, turn on Developer mode, click *Load unpacked* and select the `extension` folder.
+- Chrome Web Store texts, privacy answers and images are in [store/](store/LISTING.md). The privacy policy is [PRIVACY.md](PRIVACY.md).
+
+The release workflow also tests and packs the extension and attaches `PullCloud-chrome-extension.zip` to every release.
+
 ## Tests
 
 ```powershell

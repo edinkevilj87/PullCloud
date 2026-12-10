@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pull from the Cloud calculator</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="hdr">
+    <div class="hdr-title"><img src="icons/icon32.png" alt="" width="20" height="20"> Pull from the Cloud calculator</div>
+    <div class="hdr-sub">Can the incident report be pulled? At least 6 hours must pass since it was created.</div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>Incident (USA)</h2>
+      <label class="cap" for="date">Incident created on (US local time) *</label>
+      <div class="row">
+        <input id="date" type="date" min="2000-01-01" max="2100-12-31">
+        <select id="hour" aria-label="Hour"></select>
+        <span class="colon">:</span>
+        <select id="minute" aria-label="Minutes"></select>
+        <select id="ampm" aria-label="AM or PM"><option>AM</option><option>PM</option></select>
+        <button id="now" class="btn small" type="button" title="Current time in the selected state">Now</button>
+      </div>
+
+      <label class="cap" for="paste">…or paste from the system</label>
+      <input id="paste" type="text" placeholder="e.g. 11/26/2026 3:45 PM EST" autocomplete="off" spellcheck="false">
+      <div id="pasteInfo" class="hint"></div>
+
+      <div class="grid2">
+        <div>
+          <label class="cap" for="state">State *</label>
+          <select id="state"><option value="">— select a state —</option></select>
+        </div>
+        <div>
+          <label class="cap" for="city">City</label>
+          <input id="city" type="text" placeholder="optional – more precise" autocomplete="off" spellcheck="false">
+        </div>
+      </div>
+      <div id="cityInfo" class="hint"></div>
+      <div id="stateNote" class="warn" hidden></div>
+    </section>
+
+    <section class="card">
+      <h2>Result</h2>
+      <div id="badge" class="badge neutral">SELECT A STATE</div>
+      <p id="sub" class="sub">Enter the incident creation time and the state.</p>
+      <dl id="details" class="details"></dl>
+      <div id="notes" class="notes"></div>
+      <div class="actions"><button id="copy" class="btn small" type="button">Copy result</button></div>
+    </section>
+
+    <section class="card">
+      <h2>My location</h2>
+      <label class="cap" for="me">Current location – type a city or country</label>
+      <div class="row">
+        <div class="combo">
+          <input id="me" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="meList">
+          <ul id="meList" class="list" role="listbox" hidden></ul>
+        </div>
+        <button id="save" class="btn primary small" type="button">Save</button>
+      </div>
+      <div id="meInfo" class="hint"></div>
+
+      <label class="cap" for="wait">Wait threshold</label>
+      <div class="row">
+        <input id="wait" type="number" min="1" max="360" step="5"> <span class="muted">minutes</span>
+      </div>
+      <div class="hint">Time left ≤ threshold → WAIT, more → NOT YET</div>
+    </section>
+  </main>
+
+  <script src="lib/data.js"></script>
+  <script src="lib/core.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -11,3 +11,10 @@ Checks whether an incident report can be pulled from the cloud (6 hours after it
 Nothing gets installed – the folder includes its own copy of Microsoft's .NET runtime.
 
 **Updating:** delete the old PullCloud folder, unzip the new one to the same place – your settings are kept.
+
+## Chrome extension
+
+`PullCloud-chrome-extension.zip` is the same calculator as a Chrome extension, as the package for the Chrome Web Store. To try it before it is in the store:
+1. Unzip it to a folder.
+2. Open `chrome://extensions`, turn on **Developer mode** and click **Load unpacked**.
+3. Select that folder.

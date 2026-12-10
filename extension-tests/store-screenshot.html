@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>Store screenshot</title>
+<style>
+  html, body { margin: 0; width: 1280px; height: 800px; overflow: hidden; }
+  body {
+    font-family: "Segoe UI", system-ui, sans-serif; color: #0f172a;
+    background: linear-gradient(135deg, #e0e7ff 0%, #f1f5f9 55%, #dbeafe 100%);
+    display: flex; align-items: center; gap: 70px; padding: 0 90px; box-sizing: border-box;
+  }
+  .copy { flex: 1; }
+  .copy img { width: 72px; height: 72px; }
+  h1 { font-size: 46px; line-height: 1.1; margin: 18px 0 14px; }
+  p { font-size: 21px; color: #334155; margin: 0 0 26px; max-width: 560px; }
+  ul { list-style: none; padding: 0; margin: 0; font-size: 19px; color: #1e293b; }
+  li { margin: 11px 0; padding-left: 34px; position: relative; }
+  li::before { content: "✓"; position: absolute; left: 0; color: #16a34a; font-weight: 800; }
+  .frame { width: 460px; height: 740px; border-radius: 14px; overflow: hidden; box-shadow: 0 24px 60px rgba(15,23,42,.28); background: #f1f5f9; }
+  iframe { width: 460px; height: 1100px; border: 0; }
+</style>
+</head>
+<body>
+  <div class="copy">
+    <img src="../extension/icons/icon128.png" alt="">
+    <h1>Pull from the Cloud calculator</h1>
+    <p>Know instantly whether a US incident report can be pulled – and exactly when, in your own time.</p>
+    <ul>
+      <li>6-hour rule checked automatically</li>
+      <li>All US time zones and daylight saving time</li>
+      <li>Multi-zone states (Florida, Indiana, Texas…) by city</li>
+      <li>Paste the date straight from the incident system</li>
+      <li>Results in your local time, anywhere in the world</li>
+    </ul>
+  </div>
+  <div class="frame"><iframe id="ui" src="../extension/popup.html"></iframe></div>
+<script>
+  const frame = document.getElementById('ui');
+  frame.addEventListener('load', async () => {
+    const w = frame.contentWindow, ui = w.PC.ui, el = ui.el;
+    w.document.documentElement.setAttribute('data-theme', 'light');
+    w.localStorage.removeItem('pullcloud');
+    el.state.value = 'FL'; el.state.dispatchEvent(new w.Event('change'));
+    el.city.value = 'Pensacola'; await ui.resolveCity();
+    const wl = w.PC.wall('America/Chicago', Date.now() - (5 * 60 + 18) * 60000);
+    ui.setPickers({ y: wl.y, mo: wl.mo, d: wl.d, h: wl.h, mi: wl.mi });
+    el.paste.value = '';
+  });
+</script>
+</body>
+</html>

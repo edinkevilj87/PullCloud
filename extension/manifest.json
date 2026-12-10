@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Pull from the Cloud calculator",
+  "short_name": "PullCloud",
+  "version": "1.0.0",
+  "description": "Can a US incident report be pulled from the cloud yet? Checks the 6-hour rule across all US time zones and daylight saving time.",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Pull from the Cloud calculator",
+    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png" }
+  },
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "permissions": ["storage"],
+  "minimum_chrome_version": "110"
+}

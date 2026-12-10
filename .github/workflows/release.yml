@@ -21,6 +21,14 @@ jobs:
       - name: Test
         run: dotnet run --project tests -c Release
 
+      - name: Chrome extension – test and pack
+        shell: pwsh
+        run: |
+          ./tools/gen-extension-data.ps1
+          ./tools/test-extension.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Extension tests failed' }
+          ./tools/pack-extension.ps1 -Out "$PWD/PullCloud-chrome-extension.zip"
+
       - name: Build package
         shell: pwsh
         run: |
@@ -57,8 +65,8 @@ jobs:
           $tag = $env:GITHUB_REF_NAME
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag PullCloud.zip --clobber
+            gh release upload $tag PullCloud.zip PullCloud-chrome-extension.zip --clobber
             gh release edit $tag --notes-file notes.md --latest
           } else {
-            gh release create $tag PullCloud.zip --title "Pull from the Cloud calculator $tag" --notes-file notes.md --latest
+            gh release create $tag PullCloud.zip PullCloud-chrome-extension.zip --title "Pull from the Cloud calculator $tag" --notes-file notes.md --latest
           }

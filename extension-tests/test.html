@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>PullCloud extension tests</title></head>
+<body>
+<pre id="out">RUNNING</pre>
+<iframe id="ui" src="../extension/popup.html" style="width:480px;height:1400px;border:0"></iframe>
+<script src="../extension/lib/data.js"></script>
+<script src="../extension/lib/core.js"></script>
+<script>
+(async function () {
+  'use strict';
+  const PC = window.PC;
+  let pass = 0; const fails = []; const sections = [];
+  const check = (ok, name, detail) => { if (ok) pass++; else fails.push(name + (detail !== undefined ? '  →  ' + detail : '')); };
+  const eq = (exp, act, name) => check(exp === act, name, `expected '${exp}', got '${act}'`);
+  async function section(name, fn) {
+    const p0 = pass, f0 = fails.length;
+    try { await fn(); } catch (e) { check(false, name + ' threw', e && e.stack || e); }
+    sections.push(`${name.padEnd(24)} ${String(pass - p0).padStart(4)} passed${fails.length - f0 ? `, ${fails.length - f0} FAILED` : ''}`);
+  }
+  const off = (tz, y, m, d, h = 12) => PC.toInstant({ y, mo: m, d, h, mi: 0 }, tz) &&
+    PC.offsetMin(tz, PC.toInstant({ y, mo: m, d, h, mi: 0 }, tz).ms) / 60;
+  const utc = (y, mo, d, h, mi = 0, s = 0) => Date.UTC(y, mo - 1, d, h, mi, s);
+  const wallStr = (tz, ms) => { const w = PC.wall(tz, ms); return `${w.y}-${w.mo}-${w.d} ${w.h}:${String(w.mi).padStart(2, '0')}`; };
+  const L = (y, mo, d, h, mi = 0) => ({ y, mo, d, h, mi });
+
+  await section('Data integrity', () => {
+    eq(52, PC.states.length, '50 states + DC + PR');
+    eq(52, new Set(PC.states.map(s => s.abbr)).size, 'state abbreviations unique');
+    PC.states.forEach(s => s.allTz.forEach(z => check(PC.isValidZone(z), `zone resolves: ${s.abbr} ${z}`)));
+    PC.states.forEach(s => Object.entries(s.cities).forEach(([c, z]) => check(s.allTz.includes(z), `${s.abbr} city '${c}' zone ${z} belongs to state`)));
+    eq(0, PC.conflicts.length, 'no city listed in two zones of one state');
+    ['IN', 'TN', 'FL', 'KY', 'TX', 'MI', 'KS', 'NE', 'ND', 'SD', 'OR', 'ID', 'NV', 'AZ', 'AK'].forEach(a => check(PC.states.find(s => s.abbr === a).isSplit, `${a} flagged as multi-zone`));
+    ['GA', 'CA', 'NY', 'IL', 'OH', 'WA', 'HI', 'CO'].forEach(a => check(!PC.states.find(s => s.abbr === a).isSplit, `${a} single zone`));
+    PC.worldRaw.forEach(([n, z]) => check(PC.isValidZone(z), `world zone known in Chrome: ${n} (${z})`));
+    eq(PC.worldRaw.length, new Set(PC.worldRaw.map(r => r[0])).size, 'no duplicate place names');
+    const countries = new Set(PC.world.map(p => p.name.includes(', ') ? p.name.slice(p.name.lastIndexOf(', ') + 2) : p.name)).size;
+    check(countries >= 190, 'my-location list covers (nearly) every country', countries);
+    const bos = PC.filterPlaces(PC.world, 'bosnia');
+    check(bos.length >= 6 && bos.every(p => p.name.includes('Bosnia')), 'filter by country');
+    check(PC.filterPlaces(PC.world, 'São Paulo').some(p => p.tz === 'America/Sao_Paulo'), 'filter ignores accents');
+    check(PC.filterPlaces(PC.world, 'rio')[0].name.startsWith('Rio de Janeiro'), 'prefix matches first');
+    eq(PC.world.length, PC.filterPlaces(PC.world, '  ').length, 'empty filter → full list');
+  });
+
+  await section('UTC offsets & DST', () => {
+    const table = [['America/New_York', -4, -5], ['America/Chicago', -5, -6], ['America/Denver', -6, -7], ['America/Phoenix', -7, -7],
+      ['America/Los_Angeles', -7, -8], ['America/Anchorage', -8, -9], ['America/Adak', -9, -10], ['Pacific/Honolulu', -10, -10],
+      ['America/Indiana/Indianapolis', -4, -5], ['America/Kentucky/Louisville', -4, -5], ['America/Detroit', -4, -5], ['America/Menominee', -5, -6],
+      ['America/Boise', -6, -7], ['America/Puerto_Rico', -4, -4], ['America/Indiana/Vevay', -4, -5], ['America/Indiana/Knox', -5, -6],
+      ['America/Indiana/Tell_City', -5, -6], ['America/North_Dakota/Center', -5, -6], ['America/Kentucky/Monticello', -4, -5],
+      ['Europe/Sarajevo', 2, 1], ['Europe/London', 1, 0]];
+    for (const [tz, su, wi] of table) {
+      eq(su, off(tz, 2026, 7, 1), `${tz} July 2026`);
+      eq(wi, off(tz, 2026, 12, 1), `${tz} Dec 2026`);
+      eq(su, off(tz, 2027, 7, 1), `${tz} July 2027`);
+    }
+    eq(5.5, off('Asia/Kolkata', 2026, 7, 1), 'Kolkata +5:30');
+    eq('EST', PC.usAbbrev('America/New_York', utc(2026, 12, 1, 12)), 'EST in December');
+    eq('EDT', PC.usAbbrev('America/New_York', utc(2026, 7, 1, 12)), 'EDT in July');
+    eq('MST', PC.usAbbrev('America/Phoenix', utc(2026, 7, 1, 12)), 'Phoenix MST in July');
+    eq('HST', PC.usAbbrev('America/Adak', utc(2026, 12, 1, 12)), 'Adak HST in winter');
+    eq('Central', PC.usZoneName('America/Menominee'), 'Menominee = Central');
+    eq('Mountain (Arizona – no DST)', PC.usZoneName('America/Phoenix'), 'Phoenix name');
+    eq('UTC-05:00', PC.offsetText(-300), 'offset text negative');
+    eq('UTC+05:30', PC.offsetText(330), 'offset text half hour');
+  });
+
+  await section('DST transition days', () => {
+    eq(-5, off('America/New_York', 2026, 3, 8, 1), 'NY before spring-forward 2026');
+    eq(-4, off('America/New_York', 2026, 3, 8, 3), 'NY after spring-forward 2026');
+    eq(-4, off('America/New_York', 2026, 10, 31, 23), 'NY before fall-back 2026');
+    eq(-5, off('America/New_York', 2026, 11, 1, 3), 'NY after fall-back 2026');
+    eq(-5, off('America/Chicago', 2027, 3, 14, 3), 'Chicago spring-forward 2027');
+    eq(-6, off('America/Chicago', 2027, 11, 7, 3), 'Chicago fall-back 2027');
+    eq(1, off('Europe/Sarajevo', 2026, 3, 29, 1), 'Sarajevo before EU spring 2026');
+    eq(2, off('Europe/Sarajevo', 2026, 3, 29, 4), 'Sarajevo after EU spring 2026');
+    eq(1, off('Europe/Sarajevo', 2026, 10, 25, 4), 'Sarajevo after EU fall 2026');
+    eq(2, off('Europe/Sarajevo', 2027, 3, 28, 4), 'Sarajevo EU spring 2027');
+    const diff = (m, d) => off('Europe/Sarajevo', 2026, m, d) - off('America/New_York', 2026, m, d);
+    eq(6, diff(3, 1), 'NY→Sarajevo +6h (early March)');
+    eq(5, diff(3, 15), 'NY→Sarajevo +5h (US DST, EU not yet)');
+    eq(6, diff(4, 5), 'NY→Sarajevo +6h (both DST)');
+    eq(5, diff(10, 28), 'NY→Sarajevo +5h (EU back, US not yet)');
+    eq(6, diff(11, 3), 'NY→Sarajevo +6h (both standard)');
+  });
+
+  await section('Gap / repeated hour', () => {
+    const gap = PC.toInstant(L(2026, 3, 8, 2, 30), 'America/New_York');
+    eq(utc(2026, 3, 8, 7, 30), gap.ms, 'non-existent 2:30 AM → later instant');
+    check(!!gap.warning, 'warning for non-existent time');
+    const amb = PC.toInstant(L(2026, 11, 1, 1, 30), 'America/New_York');
+    eq(utc(2026, 11, 1, 6, 30), amb.ms, 'repeated 1:30 AM → later (EST) instant');
+    check(!!amb.warning, 'warning for repeated time');
+    check(!PC.toInstant(L(2026, 11, 26, 15, 45), 'America/New_York').warning, 'no warning for a normal time');
+    const eu = PC.toInstant(L(2026, 10, 25, 2, 30), 'Europe/Sarajevo');
+    eq(utc(2026, 10, 25, 1, 30), eu.ms, 'EU repeated 2:30 → later (CET) instant');
+    const lh = PC.toInstant(L(2026, 7, 1, 9, 0), 'Australia/Lord_Howe');
+    check(!lh.warning, 'Lord Howe (30-min DST zone) normal time');
+  });
+
+  await section('Status logic', () => {
+    const created = L(2026, 12, 1, 10, 0), chi = ['America/Chicago'];
+    const at = (h, m, s = 0) => utc(2026, 12, 1, h, m, s);
+    const C = (now, thr = 60) => PC.compute(created, chi, now, thr);
+    eq(utc(2026, 12, 1, 22, 0), C(at(12, 0)).gov.pullAt, 'pull time = created + 6h');
+    eq('available', C(at(22, 0)).status, 'exactly 6h → PULL AVAILABLE');
+    eq('available', C(at(23, 30)).status, '7.5h → PULL AVAILABLE');
+    eq('wait', C(at(21, 59, 59)).status, '1 second left → WAIT');
+    eq('wait', C(at(21, 0)).status, '60 min left, threshold 60 → WAIT');
+    eq('notyet', C(at(20, 59)).status, '61 min left, threshold 60 → NOT YET');
+    eq('wait', C(at(20, 30), 120).status, '90 min left, threshold 120 → WAIT');
+    eq('notyet', C(at(16, 5)).status, 'just created → NOT YET');
+    eq(3 * 3600000, C(at(19, 0)).elapsed, 'elapsed 3h');
+    eq(3 * 3600000, C(at(19, 0)).remaining, 'remaining 3h');
+    const fut = C(at(15, 0));
+    check(fut.createdInFuture && fut.status === 'notyet', 'creation in the future flagged');
+    const fl = PC.compute(created, ['America/New_York', 'America/Chicago'], at(12, 0), 60);
+    eq('America/Chicago', fl.gov.tz, 'FL without city → Central (later) governs');
+    eq(2, fl.all.length, 'FL without city → 2 candidates');
+    const az = PC.compute(L(2026, 7, 1, 15, 0), ['America/Phoenix', 'America/Denver'], at(12, 0), 60);
+    eq('America/Phoenix', az.gov.tz, 'AZ summer without city → Phoenix (later) governs');
+    eq(1, PC.compute(created, chi.concat(chi), at(12, 0), 60).all.length, 'duplicate zones collapse');
+    eq('5h 07m', PC.formatSpan(5 * 3600000 + 7 * 60000 + 30000), 'span format hours');
+    eq('7m 05s', PC.formatSpan(7 * 60000 + 5000), 'span format minutes');
+  });
+
+  await section('Real scenarios', () => {
+    const now = Date.now();
+    let r = PC.compute(L(2026, 11, 26, 15, 45), ['America/Indiana/Indianapolis'], now, 60);
+    eq('2026-11-26 21:45', wallStr('Europe/Sarajevo', r.gov.created), 'IN 3:45 PM → 21:45 Sarajevo');
+    eq('2026-11-27 3:45', wallStr('Europe/Sarajevo', r.gov.pullAt), 'IN pull → 03:45 next day Sarajevo');
+    r = PC.compute(L(2026, 7, 10, 9, 0), ['America/Chicago'], now, 60);
+    eq('2026-7-10 22:00', wallStr('Europe/Sarajevo', r.gov.pullAt), 'Pensacola summer pull 22:00 Sarajevo');
+    r = PC.compute(L(2026, 12, 1, 23, 30), ['America/Los_Angeles'], now, 60);
+    eq('2026-12-2 5:30', wallStr('America/Los_Angeles', r.gov.pullAt), 'LA pull 05:30 next day local');
+    eq('2026-12-2 14:30', wallStr('Europe/Sarajevo', r.gov.pullAt), 'LA pull 14:30 Sarajevo');
+    r = PC.compute(L(2026, 7, 1, 15, 0), ['America/Phoenix'], now, 60);
+    eq('2026-7-2 0:00', wallStr('Europe/Sarajevo', r.gov.created), 'Phoenix summer → midnight Sarajevo');
+    r = PC.compute(L(2026, 3, 20, 10, 0), ['America/New_York'], now, 60);
+    eq('2026-3-20 15:00', wallStr('Europe/Sarajevo', r.gov.created), 'NY Mar 20 → 15:00 Sarajevo');
+    r = PC.compute(L(2026, 10, 31, 23, 0), ['America/New_York'], now, 60);
+    eq('2026-11-1 4:00', wallStr('America/New_York', r.gov.pullAt), '6 real hours across fall-back → 4:00 AM EST');
+    // The screenshot case from the user: Atlanta 9:00 AM EST viewed at 16:38 Sarajevo → NOT YET, pull 21:00 Sarajevo
+    r = PC.compute(L(2026, 11, 26, 9, 0), ['America/New_York'], utc(2026, 11, 26, 15, 38), 60);
+    eq('notyet', r.status, 'Atlanta 9 AM at 10:38 AM EST → NOT YET');
+    eq('2026-11-26 21:00', wallStr('Europe/Sarajevo', r.gov.pullAt), 'Atlanta pull 21:00 Sarajevo');
+    eq('Thu 11/26/2026 09:00 AM  EST (UTC-05:00)', PC.usFmt(r.gov.created, 'America/New_York'), 'US format');
+    eq('Thu 26 Nov 2026 15:00  (UTC+01:00)', PC.meFmt(r.gov.created, 'Europe/Sarajevo'), 'my-time format');
+  });
+
+  await section('City name matching', () => {
+    eq(PC.norm("Coeur d'Alene"), PC.norm('coeur dalene'), 'apostrophe ignored');
+    eq(PC.norm('St. Petersburg'), PC.norm('Saint Petersburg'), 'St./Saint');
+    eq(PC.norm('Ft. Wayne'), PC.norm('Fort Wayne'), 'Ft./Fort');
+    eq(PC.norm('  EL   PASO '), PC.norm('el paso'), 'case and spaces');
+    eq(PC.norm('Bihać'), PC.norm('Bihac'), 'diacritics');
+    const cases = [['FL', 'Pensacola', 'America/Chicago'], ['FL', 'Panama City', 'America/Chicago'], ['FL', 'Destin', 'America/Chicago'],
+      ['FL', 'Miami', 'America/New_York'], ['FL', 'Tallahassee', 'America/New_York'], ['FL', 'St. Petersburg', 'America/New_York'],
+      ['IN', 'Gary', 'America/Chicago'], ['IN', 'Evansville', 'America/Chicago'], ['IN', 'Indianapolis', 'America/Indiana/Indianapolis'],
+      ['IN', 'Ft. Wayne', 'America/Indiana/Indianapolis'], ['TN', 'Knoxville', 'America/New_York'], ['TN', 'Chattanooga', 'America/New_York'],
+      ['TN', 'Nashville', 'America/Chicago'], ['TN', 'Memphis', 'America/Chicago'], ['KY', 'Louisville', 'America/Kentucky/Louisville'],
+      ['KY', 'Bowling Green', 'America/Chicago'], ['KY', 'Paducah', 'America/Chicago'], ['TX', 'El Paso', 'America/Denver'],
+      ['TX', 'Houston', 'America/Chicago'], ['MI', 'Iron Mountain', 'America/Menominee'], ['MI', 'Detroit', 'America/Detroit'],
+      ['AZ', 'Window Rock', 'America/Denver'], ['AZ', 'Phoenix', 'America/Phoenix'], ['ID', "Coeur d'Alene", 'America/Los_Angeles'],
+      ['ID', 'Boise', 'America/Boise'], ['OR', 'Ontario', 'America/Boise'], ['SD', 'Rapid City', 'America/Denver'],
+      ['SD', 'Sioux Falls', 'America/Chicago'], ['ND', 'Dickinson', 'America/Denver'], ['NE', 'Scottsbluff', 'America/Denver'],
+      ['KS', 'Goodland', 'America/Denver'], ['NV', 'West Wendover', 'America/Denver'], ['NV', 'Las Vegas', 'America/Los_Angeles'],
+      ['AK', 'Adak', 'America/Adak']];
+    for (const [st, city, tz] of cases) eq(tz, PC.states.find(s => s.abbr === st).cities[PC.norm(city)] || '(not found)', `${city}, ${st}`);
+  });
+
+  await section('Paste parser', () => {
+    const ok = (input, exp) => {
+      const r = PC.parsePaste(input);
+      check(r.result === 'ok' && JSON.stringify(r.value) === JSON.stringify(exp), `paste '${input}'`, JSON.stringify(r));
+    };
+    const bad = (input, exp) => eq(exp, PC.parsePaste(input).result, `paste '${input}' rejected`);
+    const d = L(2026, 11, 26, 15, 45);
+    ok('11/26/2026 3:45 PM', d); ok('11/26/2026 03:45 PM EST', d); ok('11/26/2026 3:45:00 PM', d); ok('11/26/2026 15:45', d);
+    ok('  11/26/2026   3:45 pm  ', d); ok('Nov 26, 2026 at 3:45 PM CST', d); ok('November 26, 2026 3:45 PM', d); ok('2026-11-26 15:45', d);
+    ok('11/26/2026 12:05 AM', L(2026, 11, 26, 0, 5)); ok('11/26/2026 12:05 PM', L(2026, 11, 26, 12, 5)); ok('11/26/2026', L(2026, 11, 26, 0, 0));
+    bad('11/26/202', 'badyear'); bad('11/26/2', 'badyear'); bad('11/26/20', 'badyear'); bad('11/26/26 3:45 PM', 'badyear'); bad('11/26/', 'badyear');
+    bad('11/26/20261', 'invalid'); bad('26/11/2026 15:45', 'invalid'); bad('hello', 'invalid'); bad('', 'invalid');
+    bad('02/30/2026 3:45 PM', 'invalid'); bad('11/26/2026 13:45 PM', 'invalid'); bad('11/26/1999 3:45 PM', 'badyear');
+    const full = '11/26/2026 3:45 PM EST';
+    for (let i = 1; i <= full.length; i++) { try { PC.parsePaste(full.slice(0, i)); pass++; } catch (e) { check(false, `typing prefix '${full.slice(0, i)}'`, e.message); } }
+  });
+
+  await section('Online lookup', async () => {
+    try {
+      const v = await PC.geoSearch('Vevay', 'US');
+      check(v.some(h => h.admin1 === 'Indiana' && h.timezone === 'America/Indiana/Vevay'), 'Vevay, IN online → America/Indiana/Vevay');
+      const nm = await PC.geoSearch('Novo Mesto', null);
+      check(nm.some(h => h.timezone === 'Europe/Ljubljana' && h.country === 'Slovenia'), 'worldwide: Novo Mesto → Slovenia');
+      eq(0, (await PC.geoSearch('Xqzzyplorf', 'US')).length, 'nonsense city → no results');
+    } catch (e) { sections.push('   (online skipped: ' + e.message + ')'); }
+  });
+
+  // ------------------------------------------------------------------ popup UI (in the iframe)
+  await section('Popup UI', async () => {
+    const frame = document.getElementById('ui');
+    if (!frame.contentWindow.PC || !frame.contentWindow.PC.ui) await new Promise(r => frame.addEventListener('load', r, { once: true }));
+    const w = frame.contentWindow, doc = frame.contentDocument, ui = w.PC.ui, el = ui.el;
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const fire = (n, type) => n.dispatchEvent(new w.Event(type, { bubbles: true }));
+    await sleep(300);
+    const dd = label => { const dts = [...el.details.querySelectorAll('dt')]; const i = dts.findIndex(d => d.textContent === label); return i < 0 ? null : dts[i].nextElementSibling.textContent; };
+
+    eq('Pull from the Cloud calculator', doc.title, 'popup title');
+    eq(52, el.state.options.length - 1, 'state list filled');
+    check(el.me.value.length > 0, 'my location preselected', el.me.value);
+    check(doc.body.scrollWidth <= 460, 'no horizontal overflow', doc.body.scrollWidth);
+
+    const state = abbr => { el.state.value = abbr; fire(el.state, 'change'); };
+    const city = async c => { el.city.value = c; await ui.resolveCity(); };
+    const agoIn = (h, tz) => { const wl = w.PC.wall(tz, Date.now() - h * 3600000); ui.setPickers({ y: wl.y, mo: wl.mo, d: wl.d, h: wl.h, mi: wl.mi }); };
+
+    state('GA'); await city('');
+    check(el.stateNote.hidden, 'GA: no multi-zone warning');
+    agoIn(7, 'America/New_York'); eq('PULL AVAILABLE', el.badge.textContent, 'GA created 7h ago');
+    agoIn(5.5, 'America/New_York'); eq('WAIT', el.badge.textContent, 'GA created 5.5h ago');
+    check(el.sub.textContent.includes('you can pull'), 'WAIT message says when');
+    agoIn(2, 'America/New_York'); eq('NOT YET', el.badge.textContent, 'GA created 2h ago');
+    agoIn(-1, 'America/New_York'); check(el.sub.textContent.includes('future'), 'future creation warning shown');
+    await city('Atlanta'); check(el.cityInfo.textContent.includes('Not needed'), 'city not needed for single-zone state');
+
+    state('FL'); await city('');
+    check(!el.stateNote.hidden && el.stateNote.textContent.includes('Florida'), 'FL: multi-zone warning visible');
+    check(el.notes.textContent.includes('City unknown'), 'FL without city lists possible zones');
+    agoIn(6.5, 'America/New_York');
+    check(el.badge.textContent !== 'PULL AVAILABLE', 'FL no city: Eastern 6.5h ago is NOT available', el.badge.textContent);
+    await city('Miami'); check(el.cityInfo.textContent.includes('Eastern'), 'Miami → Eastern', el.cityInfo.textContent);
+    eq('PULL AVAILABLE', el.badge.textContent, 'FL Miami 6.5h ago → available');
+    await city('Pensacola'); check(el.cityInfo.textContent.includes('Central'), 'Pensacola → Central');
+    check(el.badge.textContent !== 'PULL AVAILABLE', 'FL Pensacola: only 5.5h in Central');
+    check(el.stateNote.hidden, 'warning hidden once the city is known');
+    await city(''); check(!el.stateNote.hidden, 'warning back when the city is cleared');
+
+    state('IN'); await city('Vevay');
+    check(/Eastern|failed/.test(el.cityInfo.textContent), 'Vevay, IN via online lookup', el.cityInfo.textContent);
+    await city('Xqzzyplorf'); check(el.cityInfo.textContent.startsWith('⚠'), 'unknown city → warning, safe fallback');
+    await city('Gary'); check(el.cityInfo.textContent.includes('Central'), 'Gary, IN → Central');
+
+    state('GA'); await city('');
+    const full = '11/26/2026 3:45 PM EST';
+    for (let i = 1; i <= full.length; i++) { el.paste.value = full.slice(0, i); try { ui.parsePaste(); pass++; } catch (e) { check(false, 'UI paste prefix ' + i, e.message); } }
+    eq('2026-11-26', el.date.value, 'pasted date applied');
+    check(el.hour.value === '3' && el.minute.value === '45' && el.ampm.value === 'PM', 'pasted time applied');
+    check(el.pasteInfo.textContent.startsWith('✓'), 'paste confirmation shown');
+    el.paste.value = '11/26/202'; ui.parsePaste();
+    check(el.pasteInfo.textContent.includes('year'), 'partial year message');
+    eq('2026-11-26', el.date.value, 'bad paste leaves pickers unchanged');
+    check((dd('Created (US time)') || '').startsWith('Thu 11/26/2026 03:45 PM  EST'), 'details: created US time', dd('Created (US time)'));
+    ui.setPickers(L(2026, 11, 26, 0, 15)); check(el.hour.value === '12' && el.ampm.value === 'AM', '00:15 shows 12 AM');
+    ui.setPickers(L(2026, 11, 26, 12, 15)); check(el.hour.value === '12' && el.ampm.value === 'PM', '12:15 shows 12 PM');
+
+    // My location search
+    el.me.focus(); el.me.value = 'japan'; ui.filterMe();
+    const items = () => [...el.meList.querySelectorAll('li:not(.info)')].map(li => li.textContent);
+    check(items().length >= 2 && items().every(n => n.includes('Japan')), "typing 'japan' → only Japanese cities", items().join('|'));
+    el.me.value = 'zzzz'; ui.filterMe(); check(items().length === 0, 'no local match → empty list');
+    ui.restoreMe(); check(el.meList.hidden && el.me.value === ui.me.name, 'Escape/blur restores previous location');
+    el.me.focus(); el.me.value = 'tokyo'; ui.filterMe();
+    el.me.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    eq('Tokyo, Japan', ui.me.name, 'Enter picks first match');
+    check((dd('Now at my location') || '').includes('UTC+09:00'), 'Tokyo time shown', dd('Now at my location'));
+    eq('Save', el.save.textContent, 'changed location shows Save');
+    check(el.meInfo.textContent.includes('not saved'), 'unsaved hint');
+    el.save.click(); await sleep(50);
+    eq('Saved ✓', el.save.textContent, 'Save confirms');
+    check((w.localStorage.getItem('pullcloud') || '').includes('Asia/Tokyo'), 'location stored');
+    ui.pick({ name: 'Novo Mesto, Slovenia', tz: 'Europe/Ljubljana' });
+    check(ui.places[0].name === 'Novo Mesto, Slovenia' && el.meInfo.textContent.includes('Europe/Ljubljana'), 'online place added and shown');
+
+    check(ui.copyText().includes('Pull available (my time)') && ui.copyText().includes(el.badge.textContent), 'copy text contains result');
+    check(doc.body.scrollWidth <= 460, 'still no horizontal overflow', doc.body.scrollWidth);
+    // reset storage for the next run
+    w.localStorage.removeItem('pullcloud');
+  });
+
+  document.getElementById('out').textContent = sections.join('\n') + `\n\nPASSED: ${pass}   FAILED: ${fails.length}\n` + fails.map(f => '  ✗ ' + f).join('\n') + '\nDONE';
+})();
+</script>
+</body>
+</html>
